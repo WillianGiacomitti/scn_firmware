@@ -52,7 +52,7 @@ Base: `sistema_simples.md` (referência principal), `comutador_vbus_conexoes.md`
 | Peça | Detalhe |
 |---|---|
 | Máquina | Ender 5 Plus, área 350 × 350 mm, a mesa desce em Z. Firmware Marlin, serial 115200. Fim de curso de X deslocado ~45 mm pelo suporte da câmera (medir; ver seção 11). |
-| Microcontrolador | **ESP32-C6** (placa de desenvolvimento tipo ESP32-C6-DevKitC-1). |
+| Microcontrolador | **ESP32-C6**, placa **Seeed XIAO ESP32C6** (só USB nativa; no PlatformIO `board = seeed_xiao_esp32c6`). |
 | Câmera | Nikon Coolpix L120, alimentada pela entrada 5 V (fonte própria). VID 04B0, PID 0185. |
 | Servos | Servo comum (SG92R ou similar), 50 Hz, pulso 500–2400 µs. Alimentação 5 V com GND comum ao ESP32. |
 | Comutador USB | **Solução D**: um módulo relé "ESP-01 Relay" (sem o ESP-01) cortando **só o GND** do cabo USB da câmera. D+ e D− direto, VBUS desligado. |
@@ -160,6 +160,13 @@ Esta seção é o contrato entre as duas frentes. O firmware implementa exatamen
 | `ERRO ALVO` | Alvo desconhecido |
 | `ERRO ACAO` | Ação desconhecida para o alvo |
 | `ERRO VALOR` | Valor ausente, não numérico ou fora da faixa |
+
+**Casos-limite** (esclarecimento, não muda o contrato)
+- Linha vazia (ou só espaços) é ignorada, sem resposta. Espaços nas pontas da linha são removidos.
+- `PING`/`STATUS` com ação (`PING:X`), alvo sem ação (`ZOOM`), campo vazio (`ZOOM:`, `ZOOM::500`) ou mais de três campos: `ERRO FORMATO`.
+- Valor em comando que não aceita valor (`USB:ON:5`, `SHOT:CLICK:1`, `ZOOM:HOME:100`): `ERRO VALOR`. `<ms>` aceita só dígitos (`-5`, `500.0`, `5a` dão `ERRO VALOR`).
+- Linha com mais de 64 caracteres gera um único `ERRO FORMATO`, mesmo terminada em `\r\n`.
+- `ZOOM:HOME` dura `ZOOM_HOME_MS` (6000 ms, constante do firmware, fora da faixa de `<ms>`).
 
 **Inicialização do ESP32**
 1. A **primeira instrução** do `setup()` coloca o pino do relé como saída em nível ALTO (USB desligado), para a câmera nunca conectar durante o boot.

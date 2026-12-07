@@ -8,10 +8,11 @@ Firmware da unidade de atuadores do Scanner de Insetos: servo de disparo, servo 
 - Faz: interpretar o protocolo `ALVO:ACAO[:VALOR]`, mover os servos SHOT e ZOOM, comutar o relé do USB, responder `OK`/`ERRO`.
 - Não faz: Wi-Fi, Bluetooth, servidor web, lógica do ciclo, decisões sozinho, controle da Ender. Tudo isso é do PC (`scn_calibrator`).
 - Não mexer em código Python neste repositório. `calbrador.py` e `aconar_camera.py` vão sair daqui (ver "Limpeza pendente").
+  Exceção: `tools/esp32_panel.py` (+ `esp32_panel.html`), painel web local de bancada para testar o firmware. Só stdlib + pyserial; não é o cliente oficial (esse é o `esp32.py` do `scn_calibrator`).
 
 ## Hardware
-- Placa: **ESP32-C6** (tipo ESP32-C6-DevKitC-1). O código atual ainda está para `esp32dev`, e migrar é a primeira tarefa.
-- Pinos (constantes no topo do código): servo ZOOM = GPIO18, servo SHOT = GPIO19, relé do USB = GPIO2.
+- Placa: **Seeed XIAO ESP32C6** (4 MB de flash, só a USB nativa do C6).
+- Pinos (constantes em `include/config.h`): servo ZOOM = GPIO18 (D10), servo SHOT = GPIO19 (D8), relé do USB = GPIO2 (D2).
 - Relé **ativo em nível baixo**: `LOW` = câmera conectada (modo USB), `HIGH` = câmera desconectada (modo foto).
 - Não usar no C6: GPIO 4, 5, 8, 9, 15 (boot), 12, 13 (USB nativo), 16, 17 (UART0).
 - Ângulos que já funcionam (manter como constantes):
@@ -22,13 +23,13 @@ Firmware da unidade de atuadores do Scanner de Insetos: servo de disparo, servo 
 - PlatformIO com Arduino core 3.x pela plataforma **pioarduino**:
   ```ini
   platform = https://github.com/pioarduino/platform-espressif32/releases/download/stable/platform-espressif32.zip
-  board = esp32-c6-devkitc-1
+  board = seeed_xiao_esp32c6
   framework = arduino
   monitor_speed = 115200
   ```
-- Se a placa for ligada pela porta USB nativa do C6, usar `build_flags = -DARDUINO_USB_CDC_ON_BOOT=1` para o `Serial` sair por ela. Confirmar com o Willian qual porta é usada.
+- Não usar `board = esp32-c6-devkitc-1`: o `Serial` vai para a UART0 (pinos D6/D7) em vez do USB, e a flash é de 8 MB (a XIAO tem 4 MB).
 - Ambientes:
-  - `env:main`: firmware final (`src/main.cpp`).
+  - `env:main`: firmware final (`src/main.cpp`). Placa `seeed_xiao_esp32c6`: só USB nativa, CDC já ligado pelo arquivo da placa.
   - `env:calibrador`: ferramenta de bancada para achar ângulos (`src/calibrador.cpp`, comandos `ZOOM:<angulo>` / `SHOT:<angulo>`). Migrar para o C6 também, mas não precisa seguir o protocolo novo.
   - `env:native`: testes do interpretador no PC (`pio test -e native`), sem hardware.
 - Compilar: `pio run -e main`. Testar: `pio test -e native`. Gravar e monitorar (só o Willian, com a placa): `pio run -e main -t upload` e `pio device monitor`.

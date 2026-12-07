@@ -1,116 +1,80 @@
 #include <Arduino.h>
-#include <ESP32Servo.h>
+#include <protocol.h>
 
-// Definição dos pinos (verifique onde você conectou no seu ESP32)
-const int PIN_SERVO_ZOOM = 18;
-const int PIN_SERVO_SHOT = 19;
+#include "actuators.h"
+#include "config.h"
 
-// Criação dos objetos para os servos
-Servo servoZoom;
-Servo servoShot;
+static LineReader reader;
+static int zoomMs = 0;  // estimativa do zoom desde o último ZOOM:HOME
 
-// Variáveis para comunicação Serial
-String serialBuffer = "";
-
-// Função responsável por interpretar o protocolo
-void processarComando(String comando) {
-  comando.trim(); // Remove espaços em branco acidentais
-  comando.toUpperCase(); // Padroniza para maiúsculo para evitar erros
-  
-  // Separar o ALVO da AÇÃO baseado no caractere ':'
-  int separadorIndex = comando.indexOf(':');
-  
-  if (separadorIndex == -1) {
-    Serial.println("ERRO: Formato invalido. Use ALVO:ACAO");
-    return;
-  }
-
-  String alvo = comando.substring(0, separadorIndex);
-  String acao = comando.substring(separadorIndex + 1);
-
-  // Lógica de roteamento dos comandos
-  if (alvo == "ZOOM") {
-    if (acao == "IN") {
-      servoZoom.write(115); // Ajuste o grau de zoom in conforme sua lente
-      delay(500);
-      servoZoom.write(95);
-      Serial.println("OK: Zoom IN acionado");
-    } 
-    else if (acao == "OUT") {
-      servoZoom.write(75);  // Ajuste o grau de zoom out conforme sua lente
-      delay(500);
-      servoZoom.write(95);
-      Serial.println("OK: Zoom OUT acionado");
-    } 
-    else if (acao == "RESET") {
-      servoZoom.write(95);
-      Serial.println("OK: Zoom voltou a 90 graus");
-    } 
-    else {
-      Serial.println("ERRO: Acao de ZOOM desconhecida");
+// Executa o comando e envia exatamente uma linha final, depois de a ação terminar
+static void handleCommand(const Command& cmd) {
+  char reply[64];
+  switch (cmd.type) {
+    case CommandType::Ping:
+      Serial.println("OK PONG");
+      return;
+    case CommandType::Status:
+      snprintf(reply, sizeof(reply), "OK FW=%s USB=%s ZOOM_MS=%d", FW_VERSION,
+               isUsbConnected() ? "ON" : "OFF", zoomMs);
+      Serial.println(reply);
+      return;
+    case CommandType::ShotClick:
+      shotClick();
+      Serial.println("OK SHOT");
+      return;
+    case CommandType::ZoomIn:
+    case CommandType::ZoomOut: {
+      bool in = cmd.type == CommandType::ZoomIn;
+      zoomPulse(in ? ZOOM_ANGLE_IN : ZOOM_ANGLE_OUT, cmd.value);
+      zoomMs = zoomAccumulate(zoomMs, cmd.type, cmd.value);
+      snprintf(reply, sizeof(reply), "OK ZOOM %s %d", in ? "IN" : "OUT", cmd.value);
+      Serial.println(reply);
+      return;
     }
-  } 
-  
-  else if (alvo == "SHOT") {
-    if (acao == "CLICK") {
-      Serial.println("OK: Disparando camera...");
-      servoShot.write(140); // Move para pressionar o botão
-      delay(1000);           // Aguarda 300ms (tempo de clique)
-      servoShot.write(145);  // Retorna para soltar o botão
-      delay(500);           // 
-      servoShot.write(90);  // Retorna para soltar o botão
-      Serial.println("OK: Disparo concluido");
-    } 
-    else {
-      Serial.println("ERRO: Acao de SHOT desconhecida");
-    }
-  } 
-  
-  else {
-    Serial.println("ERRO: Alvo desconhecido (Use ZOOM ou SHOT)");
+    case CommandType::ZoomHome:
+      zoomPulse(ZOOM_ANGLE_OUT, ZOOM_HOME_MS);
+      zoomMs = zoomAccumulate(zoomMs, cmd.type, 0);
+      Serial.println("OK ZOOM HOME");
+      return;
+    case CommandType::UsbOn:
+      setUsbConnected(true);
+      Serial.println("OK USB ON");
+      return;
+    case CommandType::UsbOff:
+      setUsbConnected(false);
+      Serial.println("OK USB OFF");
+      return;
   }
 }
 
 void setup() {
+  // Primeira instrução: USB da câmera desligado antes de qualquer outra coisa
+  pinMode(PIN_USB_RELAY, OUTPUT);
+  digitalWrite(PIN_USB_RELAY, HIGH);
+
   Serial.begin(115200);
-  delay(5000); // Pequena pausa para garantir que a Serial esteja pronta
-  
-  // O ESP32Servo precisa ter os timers alocados
-  ESP32PWM::allocateTimer(0);
-  ESP32PWM::allocateTimer(1);
-  ESP32PWM::allocateTimer(2);
-  ESP32PWM::allocateTimer(3);
-
-  // Anexa os servos aos pinos
-  // Os valores 500 e 2400 são os pulsos min/max padrão para servos como o SG92R
-  servoZoom.setPeriodHertz(50);
-  servoZoom.attach(PIN_SERVO_ZOOM, 500, 2400);
-  
-  servoShot.setPeriodHertz(50);
-  servoShot.attach(PIN_SERVO_SHOT, 500, 2400);
-
-  // Inicializa ambos na referência de 90 graus
-  servoZoom.write(95);
-  servoShot.write(90);
-  
-  Serial.println("Sistema Iniciado. Servos em 90 graus.");
-  Serial.println("Aguardando comandos (ex: ZOOM:IN, SHOT:CLICK)...");
+  initActuators();
+  // USB nativa: espera curta pelo PC para o "# PRONTO" não se perder (o PC sincroniza com PING)
+  for (unsigned long t0 = millis(); !Serial && millis() - t0 < 1500;) delay(10);
+  Serial.println("# PRONTO FW=" FW_VERSION);
 }
 
 void loop() {
-  // Leitura Serial não-bloqueante (robusta para escalabilidade)
   while (Serial.available() > 0) {
-    char c = Serial.read();
-    
-    // Se receber o fim do comando (quebra de linha)
-    if (c == '\n' || c == '\r') {
-      if (serialBuffer.length() > 0) {
-        processarComando(serialBuffer);
-        serialBuffer = ""; // Limpa o buffer para o próximo comando
-      }
-    } else {
-      serialBuffer += c; // Adiciona o caractere ao buffer
+    LineStatus st = reader.feed((char)Serial.read());
+    if (st == LineStatus::Pending) continue;
+    if (st == LineStatus::Overflow) {
+      Serial.println(errorText(ParseError::Format));
+      continue;
     }
+    Command cmd;
+    ParseError err = parseCommand(reader.line(), cmd);
+    if (err == ParseError::Empty) continue;
+    if (err != ParseError::None) {
+      Serial.println(errorText(err));
+      continue;
+    }
+    handleCommand(cmd);
   }
 }
-

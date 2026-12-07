@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Painel ESP32</title>
+<style>
+  :root {
+    --bg: #f5f6f8; --card: #ffffff; --text: #1d2330; --muted: #6b7385; --line: #dfe3ea;
+    --accent: #2f6fdf; --accent-text: #ffffff; --ok: #1f8a4c; --err: #c8372d; --warn: #b8730a;
+    --log-bg: #0f1420; --log-text: #d6dbe6; --btn: #eef1f6; --btn-hover: #e2e7ef;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #11141b; --card: #1a1f2a; --text: #e6e9ef; --muted: #8e97a8; --line: #2b3240;
+      --accent: #5b8ff0; --accent-text: #0d1220; --ok: #4cc27f; --err: #ef6a5f; --warn: #e3a440;
+      --log-bg: #0b0e14; --log-text: #cfd5e1; --btn: #252c3a; --btn-hover: #2f3747;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 15px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 980px; margin: 0 auto; padding: 16px; }
+  header { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between;
+           margin-bottom: 16px; }
+  h1 { font-size: 20px; margin: 0; }
+  .conn { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--err); display: inline-block; }
+  .dot.on { background: var(--ok); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
+  .card h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted);
+             margin: 0 0 10px; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; }
+  button { font: inherit; border: 1px solid var(--line); background: var(--btn); color: var(--text);
+           padding: 8px 14px; border-radius: 8px; cursor: pointer; }
+  button:hover:not(:disabled) { background: var(--btn-hover); }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+  button.big { padding: 12px 20px; font-size: 16px; font-weight: 600; }
+  select, input { font: inherit; padding: 7px 9px; border-radius: 8px; border: 1px solid var(--line);
+                  background: var(--card); color: var(--text); min-width: 0; }
+  input[type=number] { width: 90px; }
+  .state { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; }
+  .state dt { color: var(--muted); }
+  .state dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .usb-on { color: var(--warn); }
+  .usb-off { color: var(--ok); }
+  .hint { color: var(--muted); font-size: 13px; margin: 6px 0 0; }
+  .last { font-family: ui-monospace, Consolas, monospace; font-size: 14px; min-height: 1.4em; }
+  .last.ok { color: var(--ok); } .last.err { color: var(--err); }
+  .log { background: var(--log-bg); color: var(--log-text); border-radius: 8px; padding: 10px;
+         height: 300px; overflow-y: auto; font: 13px/1.45 ui-monospace, Consolas, monospace;
+         white-space: pre-wrap; word-break: break-word; }
+  .log .tx { color: #7fb3ff; } .log .info { color: #9aa3b5; font-style: italic; }
+  .log .ok { color: #6fdc98; } .log .err { color: #ff8a80; } .log .dbg { color: #c9b2ff; }
+  .full { grid-column: 1 / -1; }
+  form.manual { display: flex; gap: 8px; }
+  form.manual input { flex: 1; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Painel do ESP32-C6</h1>
+    <div class="conn">
+      <span class="dot" id="dot"></span>
+      <span id="connText">desconectado</span>
+      <select id="port"></select>
+      <button id="btnConnect">Conectar</button>
+    </div>
+  </header>
+
+  <div class="grid">
+    <section class="card">
+      <h2>Estado</h2>
+      <dl class="state">
+        <dt>Firmware</dt><dd id="stFw">–</dd>
+        <dt>USB da câmera</dt><dd id="stUsb">–</dd>
+        <dt>ZOOM_MS</dt><dd id="stZoom">–</dd>
+      </dl>
+      <div class="row" style="margin-top:12px">
+        <button data-cmd="PING">PING</button>
+        <button data-cmd="STATUS">STATUS</button>
+      </div>
+      <div class="hint">Última resposta:</div>
+      <div class="last" id="last"></div>
+    </section>
+
+    <section class="card">
+      <h2>Disparo</h2>
+      <div class="row">
+        <button class="primary big" data-cmd="SHOT:CLICK">Disparar (SHOT:CLICK)</button>
+      </div>
+      <p class="hint">A câmera só fotografa com o USB desligado.</p>
+    </section>
+
+    <section class="card">
+      <h2>Zoom</h2>
+      <div class="row">
+        <label for="zoomMs">Tempo (ms)</label>
+        <input type="number" id="zoomMs" min="50" max="5000" step="50" value="500">
+      </div>
+      <div class="row">
+        <button id="btnZoomIn">Zoom IN</button>
+        <button id="btnZoomOut">Zoom OUT</button>
+        <button data-cmd="ZOOM:HOME">ZOOM HOME (~6 s)</button>
+      </div>
+      <p class="hint">Faixa aceita pelo firmware: 50 a 5000 ms.</p>
+    </section>
+
+    <section class="card">
+      <h2>USB da câmera (relé)</h2>
+      <div class="row">
+        <button data-cmd="USB:ON">USB ON (conecta ao PC)</button>
+        <button data-cmd="USB:OFF">USB OFF (modo foto)</button>
+      </div>
+      <p class="hint">Ao fechar o painel (Ctrl+C) ou desconectar, ele envia USB:OFF.</p>
+    </section>
+
+    <section class="card full">
+      <h2>Comando manual</h2>
+      <form class="manual" id="manual">
+        <input id="manualCmd" maxlength="64" placeholder="ex.: ZOOM:OUT:1200" autocomplete="off">
+        <button class="primary" type="submit">Enviar</button>
+      </form>
+    </section>
+
+    <section class="card full">
+      <h2>Serial</h2>
+      <div class="log" id="log"></div>
+      <div class="row" style="margin-top:8px">
+        <button id="btnClear">Limpar</button>
+      </div>
+    </section>
+  </div>
+</main>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  let connected = false, busy = false, lastSeq = 0, portsKey = "";
+
+  function setBusy(b) {
+    busy = b;
+    document.querySelectorAll("[data-cmd], #btnZoomIn, #btnZoomOut, #manual button")
+      .forEach((el) => { el.disabled = b || !connected; });
+  }
+
+  function setLast(text, ok) {
+    const el = $("last");
+    el.textContent = text;
+    el.className = "last " + (ok ? "ok" : "err");
+  }
+
+  function applyReply(reply) {
+    const st = reply.match(/^OK FW=(\S+) USB=(ON|OFF) ZOOM_MS=(\d+)/);
+    if (st) {
+      $("stFw").textContent = st[1];
+      setUsb(st[2]);
+      $("stZoom").textContent = st[3];
+    }
+    if (reply === "OK USB ON") setUsb("ON");
+    if (reply === "OK USB OFF") setUsb("OFF");
+  }
+
+  function setUsb(v) {
+    const el = $("stUsb");
+    el.textContent = v === "ON" ? "ON (câmera conectada)" : "OFF (modo foto)";
+    el.className = v === "ON" ? "usb-on" : "usb-off";
+  }
+
+  async function api(path, body) {
+    const res = await fetch(path, {
+      method: body === undefined ? "GET" : "POST",
+      headers: { "Content-Type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  }
+
+  async function send(cmd, { refresh = false } = {}) {
+    if (busy || !connected) return;
+    setBusy(true);
+    try {
+      const r = await api("/api/cmd", { cmd });
+      setLast(`${r.reply}  (${r.elapsed_ms} ms)`, r.ok);
+      applyReply(r.reply);
+      if (refresh && r.ok) {
+        const s = await api("/api/cmd", { cmd: "STATUS" });
+        applyReply(s.reply);
+      }
+    } catch (e) {
+      setLast(e.message, false);
+    } finally {
+      setBusy(false);
+      poll();
+    }
+  }
+
+  function zoom(dir) {
+    const ms = parseInt($("zoomMs").value, 10);
+    if (!(ms >= 50 && ms <= 5000)) { setLast("tempo fora da faixa 50–5000 ms", false); return; }
+    send(`ZOOM:${dir}:${ms}`, { refresh: true });
+  }
+
+  document.querySelectorAll("[data-cmd]").forEach((el) => {
+    el.addEventListener("click", () => {
+      const cmd = el.dataset.cmd;
+      send(cmd, { refresh: cmd.startsWith("ZOOM") });
+    });
+  });
+  $("btnZoomIn").addEventListener("click", () => zoom("IN"));
+  $("btnZoomOut").addEventListener("click", () => zoom("OUT"));
+  $("manual").addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    const cmd = $("manualCmd").value.trim();
+    if (cmd) send(cmd);
+  });
+  $("btnClear").addEventListener("click", () => { $("log").textContent = ""; });
+
+  $("btnConnect").addEventListener("click", async () => {
+    try {
+      if (connected) {
+        await api("/api/disconnect", {});
+      } else {
+        const port = $("port").value;
+        if (!port) return;
+        await api("/api/connect", { port });
+        connected = true;
+        await send("PING");
+        await send("STATUS");
+      }
+    } catch (e) {
+      setLast(e.message, false);
+    }
+    poll();
+  });
+
+  function logClass(e) {
+    if (e.kind === "tx") return "tx";
+    if (e.kind === "info") return "info";
+    if (e.text.startsWith("OK")) return "ok";
+    if (e.text.startsWith("ERRO")) return "err";
+    if (e.text.startsWith("#")) return "dbg";
+    return "";
+  }
+
+  function appendLog(entries) {
+    const box = $("log");
+    const atBottom = box.scrollTop + box.clientHeight >= box.scrollHeight - 20;
+    for (const e of entries) {
+      const div = document.createElement("div");
+      div.className = logClass(e);
+      const arrow = e.kind === "tx" ? "→ " : e.kind === "rx" ? "← " : "· ";
+      div.textContent = `${e.t} ${arrow}${e.text}`;
+      box.appendChild(div);
+    }
+    if (atBottom) box.scrollTop = box.scrollHeight;
+  }
+
+  function renderPorts(ports, current) {
+    const key = ports.map((p) => p.device).join(",") + "|" + current;
+    if (key === portsKey) return;
+    portsKey = key;
+    const sel = $("port");
+    const prev = sel.value;
+    sel.innerHTML = "";
+    for (const p of ports) {
+      const o = document.createElement("option");
+      o.value = p.device;
+      o.textContent = `${p.device}${p.espressif ? " (ESP32)" : ""} – ${p.description}`;
+      sel.appendChild(o);
+    }
+    const pick = current || prev || (ports.find((p) => p.espressif) || {}).device;
+    if (pick) sel.value = pick;
+  }
+
+  async function poll() {
+    try {
+      const s = await api(`/api/state?since=${lastSeq}`);
+      connected = s.connected;
+      $("dot").className = "dot" + (connected ? " on" : "");
+      $("connText").textContent = connected ? `conectado em ${s.port}` : "desconectado";
+      $("btnConnect").textContent = connected ? "Desconectar" : "Conectar";
+      $("port").disabled = connected;
+      renderPorts(s.ports, connected ? s.port : null);
+      if (s.log.length) {
+        appendLog(s.log);
+        lastSeq = s.log[s.log.length - 1].n;
+      }
+      if (!busy) setBusy(false);
+    } catch (e) {
+      $("dot").className = "dot";
+      $("connText").textContent = "painel fora do ar";
+    }
+  }
+
+  poll().then(() => { if (connected) send("STATUS"); });
+  setInterval(poll, 500);
+</script>
+</body>
+</html>
