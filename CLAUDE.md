@@ -1,4 +1,4 @@
-# CLAUDE.md: scn_firmware (firmware do ESP32-C6)
+# CLAUDE.md: scn_firmware (firmware da XIAO ESP32C6)
 
 Firmware da unidade de atuadores do Scanner de Insetos: servo de disparo, servo de zoom e relé do USB da câmera Nikon L120. O PC manda comandos de texto pela serial e o ESP32 executa e responde.
 
@@ -14,18 +14,19 @@ Firmware da unidade de atuadores do Scanner de Insetos: servo de disparo, servo 
 - Placa: **Seeed XIAO ESP32C6** (4 MB de flash, só a USB nativa do C6).
 - Pinos (constantes em `include/config.h`): servo ZOOM = GPIO18 (D10), servo SHOT = GPIO19 (D8), relé do USB = GPIO2 (D2).
 - Relé **ativo em nível baixo**: `LOW` = câmera conectada (modo USB), `HIGH` = câmera desconectada (modo foto).
-- Não usar no C6: GPIO 4, 5, 8, 9, 15 (boot), 12, 13 (USB nativo), 16, 17 (UART0).
+- Não usar: GPIO16/17 (D6/D7, UART0 e log de boot). Internos da XIAO, nunca configurar: GPIO3 e GPIO14 (chave de antena), GPIO15 (LED do usuário), GPIO9 (botão BOOT), GPIO12/13 (USB).
 - Ângulos que já funcionam (manter como constantes):
   - ZOOM: neutro 95°, zoom-in 115°, zoom-out 75°.
   - SHOT: pressiona 140° por 1000 ms, 145° por 500 ms, repouso 90°.
 
 ## Ambiente e comandos
-- PlatformIO com Arduino core 3.x pela plataforma **pioarduino**:
+- PlatformIO com Arduino core 3.x. Usar a plataforma da Seeed, como no [guia da Seeed para PlatformIO](https://wiki.seeedstudio.com/xiao_esp32c6_with_platform_io/):
   ```ini
   platform = https://github.com/pioarduino/platform-espressif32/releases/download/stable/platform-espressif32.zip
   board = seeed_xiao_esp32c6
   framework = arduino
   monitor_speed = 115200
+  build_flags = -DARDUINO_USB_CDC_ON_BOOT=1
   ```
 - Não usar `board = esp32-c6-devkitc-1`: o `Serial` vai para a UART0 (pinos D6/D7) em vez do USB, e a flash é de 8 MB (a XIAO tem 4 MB).
 - Ambientes:
@@ -37,7 +38,7 @@ Firmware da unidade de atuadores do Scanner de Insetos: servo de disparo, servo 
 O Claude Code não tem a placa. Ele compila e roda os testes `native`. O teste no hardware é feito pelo Willian, e cada entrega lista os comandos que ele deve digitar no monitor serial e o que deve aparecer.
 
 ## Servos no core 3.x
-A biblioteca `ESP32Servo` pode não compilar para o C6. Preferir o PWM nativo do core 3.x (`ledcAttach(pin, 50, 14)` e `ledcWrite`, convertendo ângulo → pulso de 500–2400 µs) numa classe pequena própria. Só usar `ESP32Servo` se compilar sem erro para `esp32-c6-devkitc-1`.
+A biblioteca `ESP32Servo` pode não compilar para o C6. Preferir o PWM nativo do core 3.x (`ledcAttach(pin, 50, 14)` e `ledcWrite`, convertendo ângulo → pulso de 500–2400 µs) numa classe pequena própria. Só usar `ESP32Servo` se compilar sem erro para a XIAO ESP32C6.
 
 ## Estrutura alvo
 ```
